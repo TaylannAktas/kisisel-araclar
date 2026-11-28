@@ -1,0 +1,66 @@
+name: Görevler sürümü
+
+# "gorevler-v0.1.0" gibi bir etiket gönderildiğinde Görevler uygulamasını
+# Windows ve Linux için derler ve kurulum dosyalarını GitHub Release'e ekler.
+on:
+  push:
+    tags:
+      - "gorevler-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Derle (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux bağımlılıklarını kur
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/gorevler/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/gorevler/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/gorevler/src-tauri -> target
+
+      - name: Bağımlılıkları kur
+        working-directory: apps/gorevler
+        run: pnpm install --frozen-lockfile
+
+      - name: Testler
+        working-directory: apps/gorevler
+        run: |
+          pnpm check
+          cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Derle ve yayınla
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/gorevler
+          tagName: ${{ github.ref_name }}
+          releaseName: "Görevler v__VERSION__"
+          releaseBody: "Kurulum dosyaları aşağıda. Değişiklikler için apps/gorevler/CHANGELOG.md dosyasına bak."
+          releaseDraft: false
+          prerelease: false

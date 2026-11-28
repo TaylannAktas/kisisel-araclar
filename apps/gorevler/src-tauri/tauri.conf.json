@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Görevler",
+  "mainBinaryName": "gorevler",
+  "version": "0.1.0",
+  "identifier": "com.taylannaktas.gorevler",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "deb", "appimage"],
+    "category": "Productivity",
+    "shortDescription": "Ekran kenarında duran süreli görev paneli",
+    "longDescription": "Günlük görevlerini süreleriyle planla, başlat, durdur ve tamamla. Bitmeyen görevler ertesi güne aktarılır.",
+    "copyright": "© 2026 Taylan Aktaş",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": { "languages": ["Turkish", "English"], "installMode": "currentUser" },
+      "wix": { "language": "tr-TR" }
+    },
+    "linux": {
+      "deb": { "depends": ["libayatana-appindicator3-1"] }
+    }
+  }
+}

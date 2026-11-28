@@ -1,0 +1,133 @@
+:root,
+.t-light {
+  --surface: #ffffff;
+  --hover: #f6f7f9;
+  --line: #ecedf0;
+  --border: #d5d9df;
+  --fieldb: #8d939e;
+  --ink: #1a1d23;
+  --ink2: #5f6470;
+  --ink3: #676c77;
+  --ph: #737884;
+  --accent: #3557d6;
+  --on-accent: #ffffff;
+  --soft: #eef2fd;
+  --soft2: #dce3fa;
+  --strong: #2442b0;
+  --checkb: #8d939e;
+  --danger: #b42318;
+  --warn: #b54708;
+  --warn-soft: #fef3e8;
+  --offbg: #e4e6ea;
+  --toast-accent: #a9bcf6;
+  --ring: rgba(30, 38, 52, 0.12);
+  --shadow: rgba(30, 38, 52, 0.22);
+}
+
+.t-dark {
+  --surface: #1e2127;
+  --hover: #262a31;
+  --line: #2e323a;
+  --border: #3a3f48;
+  --fieldb: #6a707b;
+  --ink: #e8eaee;
+  --ink2: #a2a8b3;
+  --ink3: #9399a4;
+  --ph: #878d98;
+  --accent: #7b98f0;
+  --on-accent: #0f1424;
+  --soft: #252d45;
+  --soft2: #2f3958;
+  --strong: #a9bcf6;
+  --checkb: #6a707b;
+  --danger: #f07b70;
+  --warn: #f5a35c;
+  --warn-soft: #3a2a1c;
+  --offbg: #2e323a;
+  --toast-accent: #2442b0;
+  --ring: rgba(255, 255, 255, 0.1);
+  --shadow: rgba(0, 0, 0, 0.55);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  color: var(--ink);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button,
+input,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--ph);
+}
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex: none;
+}
+
+.icon-btn:hover {
+  background: var(--hover);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

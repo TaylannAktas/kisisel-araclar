@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Panel, kenar kartı ve aktif görev kartı pencereleri",
+  "windows": ["panel", "tab", "pill"],
+  "permissions": ["core:default"]
+}
