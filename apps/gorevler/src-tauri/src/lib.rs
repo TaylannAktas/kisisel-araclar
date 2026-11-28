@@ -1,4 +1,6 @@
 mod state;
+mod taskbar;
+mod updater;
 
 use std::{
     fs,
@@ -29,6 +31,11 @@ const PILL_W: f64 = 272.0;
 const PILL_H: f64 = 44.0;
 /// Panelin ve kartın ekran kenarına uzaklığı.
 const MARGIN: f64 = 24.0;
+/// Kart görev çubuğundayken pencerenin yatay boşluğu ve bildirim alanına
+/// uzaklığı. Windows 11'de gizli simgeler okunun (^) bir kısmı bildirim
+/// alanının dışında kaldığı için bu pay geniş tutuldu.
+const TASKBAR_PAD: f64 = 4.0;
+const TRAY_GAP: f64 = 36.0;
 
 struct Store {
     state: Mutex<AppState>,
@@ -199,18 +206,11 @@ fn place_windows(app: &AppHandle) {
     let bottom = ay + ah * sf;
     let pos = |x: f64, y: f64| PhysicalPosition::new(x.round() as i32, y.round() as i32);
 
-    // Aktif görev kartı: sağ alt köşe.
-    if let Some(w) = app.get_webview_window("pill") {
-        let (ww, wh) = (PILL_W + 2.0 * PAD, PILL_H + 2.0 * PAD);
-        fix_size(&w, ww, wh);
-        let _ = w.set_position(pos(
-            right - (ww + MARGIN - PAD) * sf,
-            bottom - (wh + MARGIN - PAD) * sf,
-        ));
-    }
+    let on_taskbar = place_pill(app, &monitor);
 
-    // Panel: kartın üstünde kalacak şekilde, küçük ekranlarda kısalır.
-    let reserved_bottom = MARGIN + PILL_H + 16.0;
+    // Panel: kart ekranın köşesindeyse onun üstünde kalacak şekilde,
+    // küçük ekranlarda kısalır.
+    let reserved_bottom = if on_taskbar { MARGIN } else { MARGIN + PILL_H + 16.0 };
     let panel_h = (ah - reserved_bottom - MARGIN).clamp(360.0, PANEL_MAX_H);
     let (pw, ph) = (PANEL_W + 2.0 * PAD, panel_h + 2.0 * PAD);
     fix_size(&panel, pw, ph);
@@ -224,6 +224,71 @@ fn place_windows(app: &AppHandle) {
         let (ww, wh) = (TAB_W + PAD, TAB_H + 2.0 * PAD);
         fix_size(&w, ww, wh);
         let _ = w.set_position(pos(right - ww * sf, ay + ((ah - wh) / 2.0) * sf));
+    }
+}
+
+/// Aktif görev kartını yerleştirir. Görev çubuğu bu ekranın altındaysa kart
+/// çubuğun içinde, bildirim alanının hemen solunda durur; değilse (ya da
+/// Linux'ta) çalışma alanının sağ alt köşesinde. Görev çubuğundaysa true.
+/// Yer değişmediyse pencereye dokunmaz, bu yüzden sık çağrılabilir.
+fn place_pill(app: &AppHandle, monitor: &tauri::Monitor) -> bool {
+    static LAST: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+    let Some(w) = app.get_webview_window("pill") else { return false };
+    let sf = monitor.scale_factor();
+    let area = monitor.work_area();
+    let (ax, ay) = (area.position.x, area.position.y);
+    let (right, bottom) = (ax + area.size.width as i32, ay + area.size.height as i32);
+    let (mx, mw) = (monitor.position().x, monitor.size().width as i32);
+
+    let bar = taskbar::find().filter(|b| {
+        b.right - b.left > b.bottom - b.top // yatay
+            && (b.top - bottom).abs() <= 2 // çalışma alanının hemen altında
+            && b.left <= mx + 2
+            && b.right >= mx + mw - 2
+    });
+
+    // Boyut mantıksal, konum fiziksel piksel.
+    let (x, y, ww, wh) = match bar {
+        Some(b) => {
+            let ww = PILL_W + 2.0 * TASKBAR_PAD;
+            let wh = ((b.bottom - b.top) as f64 / sf).max(PILL_H);
+            let x = b.tray_left as f64 - (TRAY_GAP + ww) * sf;
+            (x.round() as i32, b.top, ww, wh)
+        }
+        None => {
+            let (ww, wh) = (PILL_W + 2.0 * PAD, PILL_H + 2.0 * PAD);
+            let x = right as f64 - (ww + MARGIN - PAD) * sf;
+            let y = bottom as f64 - (wh + MARGIN - PAD) * sf;
+            (x.round() as i32, y.round() as i32, ww, wh)
+        }
+    };
+
+    let key = (x, y, ww.round() as i32, wh.round() as i32);
+    let mut last = LAST.lock().unwrap();
+    if *last != Some(key) {
+        fix_size(&w, ww, wh);
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+        *last = Some(key);
+    }
+    bar.is_some()
+}
+
+/// Kartın yerini (görev çubuğu kayması, tepsiye simge eklenmesi) ve en üstte
+/// kalmasını korur.
+fn keep_pill(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("pill") else { return };
+    if !w.is_visible().unwrap_or(false) {
+        return;
+    }
+    let monitor = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        if place_pill(app, &m) {
+            taskbar::raise(&w);
+        }
     }
 }
 
@@ -309,6 +374,7 @@ fn spawn_ticker(app: AppHandle) {
         if changed {
             publish(&app, &snapshot);
         }
+        keep_pill(&app);
     });
 }
 
@@ -326,6 +392,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let dir = app.path().app_data_dir()?;
@@ -351,6 +418,7 @@ pub fn run() {
 
             let snapshot = handle.state::<Store>().state.lock().unwrap().clone();
             sync_windows(&handle, &snapshot);
+            updater::spawn(handle.clone());
             spawn_ticker(handle);
             Ok(())
         })

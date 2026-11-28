@@ -1,6 +1,6 @@
 [package]
 name = "gorevler"
-version = "0.1.0"
+version = "0.2.0"
 description = "Günlük görevler için ekran kenarında duran süreli görev paneli"
 authors = ["Taylan Aktaş"]
 edition = "2024"
@@ -23,6 +23,7 @@ uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
 
 [profile.release]
 codegen-units = 1

@@ -57,6 +57,9 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Otomatik güncelleme dosyalarını imzalayan anahtar (parolasız).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           projectPath: apps/gorevler
           tagName: ${{ github.ref_name }}
@@ -64,3 +67,36 @@ jobs:
           releaseBody: "Kurulum dosyaları aşağıda. Değişiklikler için apps/gorevler/CHANGELOG.md dosyasına bak."
           releaseDraft: false
           prerelease: false
+          # Kurulu uygulama NSIS (setup.exe) ile geldiği için güncelleme de onunla yapılsın.
+          updaterJsonPreferNsis: true
+
+  # Uygulama güncellemeyi sabit bir adresten okur:
+  # releases/download/gorevler-guncel/latest.json
+  # Depoda başka uygulamalar da olacağı için "latest" sürüme güvenilmiyor;
+  # her yeni Görevler sürümünün latest.json'u bu kanala kopyalanır.
+  guncelleme-kanali:
+    name: Güncelleme kanalını ilerlet
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: latest.json'u indir ve kontrol et
+        run: |
+          gh release download "$GITHUB_REF_NAME" -p latest.json
+          cat latest.json
+          # İki derleme latest.json'u aynı anda yazarsa bir platform düşebilir.
+          for p in windows-x86_64 linux-x86_64; do
+            jq -e --arg p "$p" '.platforms[$p].url' latest.json > /dev/null \
+              || { echo "::error::latest.json içinde $p yok"; exit 1; }
+          done
+
+      - name: gorevler-guncel kanalına yükle
+        run: |
+          if ! gh release view gorevler-guncel > /dev/null 2>&1; then
+            gh release create gorevler-guncel --prerelease --target "$GITHUB_SHA" \
+              --title "Görevler güncelleme kanalı" \
+              --notes "Kurulu Görevler uygulaması otomatik güncelleme için bu sürümdeki latest.json dosyasına bakar. Kurulum dosyaları burada değil, asıl Görevler sürümlerinde."
+          fi
+          gh release upload gorevler-guncel latest.json --clobber

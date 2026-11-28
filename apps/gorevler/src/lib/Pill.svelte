@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { clock } from "./format";
-  import { act, currentTask, progress, remainingMs, store } from "./store.svelte";
+  import { clock, urgencyColor } from "./format";
+  import { act, currentTask, isDark, progress, remainingMs, store } from "./store.svelte";
   import type { AppState } from "./types";
 
   let { s }: { s: AppState } = $props();
@@ -10,6 +10,8 @@
   const expired = $derived(cur?.status === "expired");
   const running = $derived(cur?.status === "running");
   const offset = $derived(cur ? (C * (1 - progress(cur, store.now))).toFixed(2) : C);
+  // Süre azaldıkça sarıdan kırmızıya dönen renk; yarıdan önce null.
+  const urgent = $derived(cur && !expired ? urgencyColor(1 - progress(cur, store.now), isDark(s)) : null);
   const toggleLabel = $derived(expired ? "5 dakika ekle ve devam et" : running ? "Durdur" : "Devam et");
 
   function toggle() {
@@ -26,6 +28,7 @@
         type="button"
         class="ring"
         class:warn={expired}
+        style:color={urgent}
         aria-label={toggleLabel}
         title={toggleLabel}
         onclick={toggle}
@@ -44,7 +47,7 @@
             cy="18"
             r="15.5"
             fill="none"
-            stroke={expired ? "var(--warn)" : "var(--accent)"}
+            stroke={expired ? "var(--warn)" : (urgent ?? "var(--accent)")}
             stroke-width="2.5"
             stroke-linecap="round"
             stroke-dasharray={C}
@@ -74,7 +77,7 @@
         {#if expired}
           <span class="time warn">Süre doldu</span>
         {:else}
-          <span class="time tnum" class:muted={!running}>{clock(remainingMs(cur, store.now))}</span>
+          <span class="time tnum" class:muted={!running && !urgent} style:color={urgent}>{clock(remainingMs(cur, store.now))}</span>
         {/if}
       </button>
       <button
@@ -93,11 +96,16 @@
 {/if}
 
 <style>
+  /* Pencere boyutu yerleşime göre değişiyor (ekran köşesinde gölge payıyla,
+     görev çubuğunda çubuk yüksekliğinde); kart her durumda ortada kalır. */
   .wrap {
-    height: 100%;
-    padding: 16px;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .pill {
+    width: 272px;
     height: 44px;
     border-radius: 22px;
     background: var(--surface);

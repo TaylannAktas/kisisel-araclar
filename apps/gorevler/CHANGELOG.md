@@ -1,5 +1,11 @@
 # Değişiklikler
 
+## 0.2.0 (29 Kasım 2026)
+
+- Aktif görev kartı Windows'ta görev çubuğunun içinde, saat ve tepsi simgelerinin hemen solunda duruyor. Görev çubuğu altta değilse ya da Linux'ta eskisi gibi sağ alt köşede.
+- Kartın sayacı süre azaldıkça renk değiştiriyor: yarıda sarı, sona yaklaştıkça kırmızı.
+- Otomatik güncelleme: uygulama açılışta ve 6 saatte bir yeni sürüme bakıyor, varsa kurup yeniden açılıyor. Linux'ta yalnızca AppImage ile çalışıyor.
+
 ## 0.1.0 (28 Kasım 2026)
 
 İlk sürüm.
