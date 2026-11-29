@@ -24,7 +24,11 @@ export interface AppState {
   currentId: string | null;
   theme: Theme;
   panelOpen: boolean;
+  /** Kenar kartının yeri; y kartın ortasının ekran yüksekliğine oranı. */
+  tab: { side: Side; y: number };
 }
+
+export type Side = "left" | "right";
 
 export type Action =
   | { type: "add"; title: string; desc: string; durationMin: number }

@@ -1,5 +1,9 @@
 # Değişiklikler
 
+## Yayınlanmadı
+
+- Kenar kartı küçüldü ve sürüklenebiliyor: ekranın sağ ya da sol kenarında istediğin yüksekliğe taşınır, yeri hatırlanır. Panel de kartın olduğu kenardan açılır.
+
 ## 0.2.0 (29 Kasım 2026)
 
 - Aktif görev kartı Windows'ta görev çubuğunun içinde, saat ve tepsi simgelerinin hemen solunda duruyor. Görev çubuğu altta değilse ya da Linux'ta eskisi gibi sağ alt köşede.

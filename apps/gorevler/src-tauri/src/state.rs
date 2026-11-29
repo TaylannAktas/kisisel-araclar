@@ -87,10 +87,35 @@ pub struct AppState {
     pub theme: String,
     #[serde(default)]
     pub panel_open: bool,
+    /// Kenar kartının yeri; panel de bu kenardan açılır.
+    #[serde(default)]
+    pub tab: TabPos,
 }
 
 fn default_theme() -> String {
     "system".into()
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    #[default]
+    Right,
+}
+
+/// Kenar kartının konumu: hangi kenarda ve kartın ortasının çalışma
+/// alanının yüksekliğine oranı (0 = üst, 1 = alt).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct TabPos {
+    pub side: Side,
+    pub y: f64,
+}
+
+impl Default for TabPos {
+    fn default() -> Self {
+        Self { side: Side::Right, y: 0.5 }
+    }
 }
 
 impl AppState {
@@ -102,6 +127,7 @@ impl AppState {
             current_id: None,
             theme: default_theme(),
             panel_open: true,
+            tab: TabPos::default(),
         }
     }
 
@@ -457,5 +483,20 @@ mod tests {
         let a: Action =
             serde_json::from_str(r#"{"type":"setPanelOpen","open":false}"#).unwrap();
         assert!(matches!(a, Action::SetPanelOpen { open: false }));
+    }
+
+    #[test]
+    fn old_state_without_tab_gets_default_and_new_one_round_trips() {
+        // 0.2.0 ve öncesinin state.json'unda "tab" alanı yok.
+        let old = r#"{"version":1,"day":"2026-11-29","tasks":[],"panelOpen":false}"#;
+        let s: AppState = serde_json::from_str(old).unwrap();
+        assert_eq!(s.tab, TabPos { side: Side::Right, y: 0.5 });
+
+        let mut s = s;
+        s.tab = TabPos { side: Side::Left, y: 0.2 };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""tab":{"side":"left","y":0.2}"#));
+        let back: AppState = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.tab, s.tab);
     }
 }

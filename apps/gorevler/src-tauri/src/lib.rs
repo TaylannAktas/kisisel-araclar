@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use state::{Action, AppState, Task};
+use state::{Action, AppState, Side, TabPos, Task};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -25,8 +25,8 @@ use tauri_plugin_notification::NotificationExt as _;
 const PAD: f64 = 16.0;
 const PANEL_W: f64 = 380.0;
 const PANEL_MAX_H: f64 = 640.0;
-const TAB_W: f64 = 64.0;
-const TAB_H: f64 = 148.0;
+const TAB_W: f64 = 52.0;
+const TAB_H: f64 = 116.0;
 const PILL_W: f64 = 272.0;
 const PILL_H: f64 = 44.0;
 /// Panelin ve kartın ekran kenarına uzaklığı.
@@ -189,15 +189,72 @@ fn fix_size(w: &WebviewWindow, width: f64, height: f64) {
     let _ = w.set_size(size);
 }
 
-/// Pencereleri ana ekranın çalışma alanının sağ kenarına yerleştirir.
+/// Pencerelerin yerleştiği ekran: panelin bulunduğu ekran, yoksa ana ekran.
+fn work_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
+    app.get_webview_window("panel")
+        .and_then(|p| p.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
+}
+
+/// Kenar kartı penceresinin boyutu (mantıksal). Gölge payı yalnızca ekrana
+/// bakan tarafta ve üstte/altta.
+const TAB_WIN: (f64, f64) = (TAB_W + PAD, TAB_H + 2.0 * PAD);
+
+/// Kenar kartı penceresinin sol üst köşesi (fiziksel piksel).
+fn tab_origin(monitor: &tauri::Monitor, tp: TabPos) -> PhysicalPosition<i32> {
+    let sf = monitor.scale_factor();
+    let area = monitor.work_area();
+    let (ax, ay) = (area.position.x as f64, area.position.y as f64);
+    let ah = area.size.height as f64 / sf;
+    let (ww, wh) = TAB_WIN;
+    let x = match tp.side {
+        Side::Left => ax,
+        Side::Right => ax + area.size.width as f64 - ww * sf,
+    };
+    let y = ay + (tp.y * ah - wh / 2.0) * sf;
+    PhysicalPosition::new(x.round() as i32, y.round() as i32)
+}
+
+/// İmlecin yerinden kenar kartının konumunu hesaplar: ekranın hangi
+/// yarısındaysa o kenar, dikeyde de kart ekrandan taşmayacak şekilde.
+/// `grab_y`: kartın tutulduğu nokta, pencerenin üstünden (mantıksal).
+fn tab_pos_at(monitor: &tauri::Monitor, cursor: PhysicalPosition<f64>, grab_y: f64) -> TabPos {
+    let sf = monitor.scale_factor();
+    let area = monitor.work_area();
+    let (ax, ay) = (area.position.x as f64, area.position.y as f64);
+    let (aw, ah) = (area.size.width as f64, area.size.height as f64 / sf);
+    let side = if cursor.x < ax + aw / 2.0 { Side::Left } else { Side::Right };
+    let half = TAB_WIN.1 / 2.0;
+    let center = (cursor.y - ay) / sf - grab_y + half;
+    let y = center.clamp(half, (ah - half).max(half)) / ah;
+    TabPos { side, y }
+}
+
+/// Kenar kartı sürüklenirken her imleç hareketinde çağrılır; kartı imlece
+/// göre taşır ve yapıştığı kenarı döndürür. Bırakınca (`drop`) yeri kaydedilir
+/// ve panel de o kenara taşınır.
+#[tauri::command]
+fn tab_drag(app: AppHandle, grab_y: f64, drop: bool) -> Side {
+    let (Some(w), Some(monitor), Ok(cursor)) =
+        (app.get_webview_window("tab"), work_monitor(&app), app.cursor_position())
+    else {
+        return Side::Right;
+    };
+    let tp = tab_pos_at(&monitor, cursor, grab_y);
+    let _ = w.set_position(tab_origin(&monitor, tp));
+    if drop {
+        mutate(&app, |s| s.tab = tp);
+        place_windows(&app);
+    }
+    tp.side
+}
+
+/// Pencereleri yerleştirir: aktif görev kartı görev çubuğunda (ya da sağ alt
+/// köşede), kenar kartı kaydedilen yerinde, panel de kenar kartının tarafında.
 fn place_windows(app: &AppHandle) {
     let Some(panel) = app.get_webview_window("panel") else { return };
-    let monitor = panel
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten());
-    let Some(monitor) = monitor else { return };
+    let Some(monitor) = work_monitor(app) else { return };
+    let tab = app.state::<Store>().state.lock().unwrap().tab;
     let sf = monitor.scale_factor();
     let area = monitor.work_area();
     let (ax, ay) = (area.position.x as f64, area.position.y as f64);
@@ -214,16 +271,15 @@ fn place_windows(app: &AppHandle) {
     let panel_h = (ah - reserved_bottom - MARGIN).clamp(360.0, PANEL_MAX_H);
     let (pw, ph) = (PANEL_W + 2.0 * PAD, panel_h + 2.0 * PAD);
     fix_size(&panel, pw, ph);
-    let _ = panel.set_position(pos(
-        right - (pw + MARGIN - PAD) * sf,
-        bottom - (reserved_bottom + panel_h + PAD) * sf,
-    ));
+    let panel_x = match tab.side {
+        Side::Left => ax + (MARGIN - PAD) * sf,
+        Side::Right => right - (pw + MARGIN - PAD) * sf,
+    };
+    let _ = panel.set_position(pos(panel_x, bottom - (reserved_bottom + panel_h + PAD) * sf));
 
-    // Kenar kartı: sağ kenarın ortası, kenara yapışık.
     if let Some(w) = app.get_webview_window("tab") {
-        let (ww, wh) = (TAB_W + PAD, TAB_H + 2.0 * PAD);
-        fix_size(&w, ww, wh);
-        let _ = w.set_position(pos(right - ww * sf, ay + ((ah - wh) / 2.0) * sf));
+        fix_size(&w, TAB_WIN.0, TAB_WIN.1);
+        let _ = w.set_position(tab_origin(&monitor, tab));
     }
 }
 
@@ -422,7 +478,7 @@ pub fn run() {
             spawn_ticker(handle);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_state, act])
+        .invoke_handler(tauri::generate_handler![get_state, act, tab_drag])
         .run(tauri::generate_context!())
         .expect("Görevler başlatılamadı");
 }
