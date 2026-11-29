@@ -1,6 +1,6 @@
 # Değişiklikler
 
-## Yayınlanmadı
+## 0.3.0 (29 Kasım 2026)
 
 - Kenar kartı küçüldü ve sürüklenebiliyor: ekranın sağ ya da sol kenarında istediğin yüksekliğe taşınır, yeri hatırlanır. Panel de kartın olduğu kenardan açılır.
 
