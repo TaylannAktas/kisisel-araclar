@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { clock, dayLabel, duration } from "./format";
   import { act, isDark, remainingMs, store } from "./store.svelte";
+  import { hoverSound, sound, toggleSound } from "./sound.svelte";
   import type { AppState, Task } from "./types";
 
   let { s }: { s: AppState } = $props();
@@ -125,7 +126,7 @@
 </script>
 
 <div class="wrap">
-  <section class="panel" aria-label="Bugünkü görevler">
+  <section class="panel" aria-label="Bugünkü görevler" {@attach hoverSound}>
     {#if view === "list"}
       <header class="head">
         <div class="titles">
@@ -133,6 +134,20 @@
           <div class="date">{dayLabel(s.day)}</div>
         </div>
         <div class="actions">
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label={sound.on ? "Sesi kapat" : "Sesi aç"}
+            aria-pressed={sound.on}
+            title={sound.on ? "Sesi kapat" : "Sesi aç"}
+            onclick={toggleSound}
+          >
+            {#if sound.on}
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4 4 0 0 1 0 6" /><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11" /></svg>
+            {:else}
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></svg>
+            {/if}
+          </button>
           <button
             type="button"
             class="icon-btn"
@@ -550,22 +565,20 @@
     gap: 2px;
   }
   .title-line {
-    display: flex;
-    align-items: center;
-    gap: 6px;
     min-width: 0;
+    line-height: 20px;
   }
   .title {
     font-size: 14px;
     line-height: 20px;
     font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .tag {
-    flex: none;
+    display: inline-block;
+    margin-left: 2px;
+    vertical-align: 1px;
+    white-space: nowrap;
     font-size: 11px;
     line-height: 16px;
     font-weight: 500;

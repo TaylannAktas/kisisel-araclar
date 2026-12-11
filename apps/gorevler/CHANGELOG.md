@@ -1,5 +1,10 @@
 # Değişiklikler
 
+## Yayınlanmadı
+
+- Uzun görev başlıkları artık kesilmiyor, alt satıra geçip tamamı görünüyor.
+- Ses efektleri: fare görevlerin ve butonların üzerinden geçerken ASMR tapping gibi yumuşak, kısa bir "çıt" sesi çıkıyor. Tema butonunun yanındaki hoparlör butonuyla açılıp kapatılır, tercih hatırlanır.
+
 ## 0.4.0 (11 Aralık 2026)
 
 - Aktif görev kartı da sürüklenebiliyor: ekranda istediğin yere (görev çubuğunun üstü dahil) taşınır, yeri hatırlanır. Tepsi menüsündeki "Sayaç kartını görev çubuğuna geri al" ile eski yerine döner.

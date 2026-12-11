@@ -180,6 +180,12 @@ fn build_window(app: &AppHandle, label: &str, w: f64, h: f64) -> tauri::Result<W
         .focused(false)
         .visible_on_all_workspaces(true)
         .disable_drag_drop_handler()
+        // Fareyle gezinme sesleri tıklama beklemeden çalabilsin (WebView2).
+        // wry'nin varsayılan argümanları bu çağrıyla ezildiği için tekrar yazılıyor.
+        // Bütün pencereler aynı argümanı kullanmalı (ortak veri klasörü).
+        .additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
+        )
         .build()
 }
 
