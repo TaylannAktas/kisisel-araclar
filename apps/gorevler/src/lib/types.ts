@@ -26,6 +26,8 @@ export interface AppState {
   panelOpen: boolean;
   /** Kenar kartının yeri; y kartın ortasının ekran yüksekliğine oranı. */
   tab: { side: Side; y: number };
+  /** Aktif görev kartı elle taşındıysa ortası (fiziksel piksel); yoksa görev çubuğunda. */
+  pill: { x: number; y: number } | null;
 }
 
 export type Side = "left" | "right";

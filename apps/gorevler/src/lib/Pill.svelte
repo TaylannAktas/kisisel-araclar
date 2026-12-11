@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
   import { clock, urgencyColor } from "./format";
   import { act, currentTask, isDark, progress, remainingMs, store } from "./store.svelte";
   import type { AppState } from "./types";
@@ -19,11 +20,80 @@
     if (expired) act({ type: "extend", id: cur.id, minutes: 5 });
     else act({ type: "toggle", id: cur.id });
   }
+
+  // Sürükleme: kartın herhangi bir yerinden basılı tutup 4 pikselden fazla
+  // oynatınca başlar. Kısa tıklar butonlara eskisi gibi gider; imleç ancak
+  // sürükleme başlayınca yakalanır, yoksa tık butona ulaşmazdı. Kartın yerini
+  // Rust tarafı imlece göre hesaplar ve bırakınca kaydeder.
+  type Drag = { x: number; y: number; gx: number; gy: number; id: number; el: HTMLElement; moved: boolean };
+  let drag: Drag | null = null;
+  let busy = false;
+  let dragging = $state(false);
+  let swallowClick = false;
+
+  function down(e: PointerEvent) {
+    if (e.button !== 0) return;
+    const el = e.currentTarget as HTMLElement;
+    const r = el.getBoundingClientRect();
+    drag = {
+      x: e.screenX,
+      y: e.screenY,
+      // Tutulan noktanın kartın ortasına uzaklığı.
+      gx: e.clientX - (r.left + r.width / 2),
+      gy: e.clientY - (r.top + r.height / 2),
+      id: e.pointerId,
+      el,
+      moved: false,
+    };
+  }
+
+  function move(e: PointerEvent) {
+    if (!drag) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.screenX - drag.x, e.screenY - drag.y) < 4) return;
+      drag.moved = true;
+      dragging = true;
+      drag.el.setPointerCapture(drag.id);
+    }
+    if (busy) return; // bir önceki taşıma bitmeden yenisini yollama
+    busy = true;
+    invoke("pill_drag", { grabX: drag.gx, grabY: drag.gy, drop: false }).finally(() => (busy = false));
+  }
+
+  async function up() {
+    const d = drag;
+    drag = null;
+    if (!d?.moved) return;
+    // Bırakınca gelen tık bir butona düşüp görevi durdurmasın.
+    swallowClick = true;
+    setTimeout(() => (swallowClick = false));
+    await invoke("pill_drag", { grabX: d.gx, grabY: d.gy, drop: true });
+    dragging = false;
+  }
+
+  function clickCapture(e: MouseEvent) {
+    if (!swallowClick) return;
+    swallowClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }
 </script>
 
 {#if cur}
   <div class="wrap">
-    <aside class="pill" aria-label="Şu anki görev">
+    <!-- Sürükleme yalnızca fareyle; klavyeyle kullanım butonlardan. -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <aside
+      class="pill"
+      class:dragging
+      aria-label="Şu anki görev"
+      title="Sürükleyerek taşıyabilirsin"
+      onpointerdown={down}
+      onpointermove={move}
+      onpointerup={up}
+      onpointercancel={up}
+      onclickcapture={clickCapture}
+    >
       <button
         type="button"
         class="ring"
@@ -114,6 +184,12 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    cursor: grab;
+    touch-action: none;
+  }
+  .pill.dragging,
+  .pill.dragging * {
+    cursor: grabbing;
   }
   .ring {
     position: relative;

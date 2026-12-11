@@ -6,12 +6,15 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     thread,
     time::Duration,
 };
 
-use state::{Action, AppState, Side, TabPos, Task};
+use state::{Action, AppState, PillPos, Side, TabPos, Task};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -263,11 +266,11 @@ fn place_windows(app: &AppHandle) {
     let bottom = ay + ah * sf;
     let pos = |x: f64, y: f64| PhysicalPosition::new(x.round() as i32, y.round() as i32);
 
-    let on_taskbar = place_pill(app, &monitor);
+    let spot = place_pill(app, &monitor);
 
     // Panel: kart ekranın köşesindeyse onun üstünde kalacak şekilde,
     // küçük ekranlarda kısalır.
-    let reserved_bottom = if on_taskbar { MARGIN } else { MARGIN + PILL_H + 16.0 };
+    let reserved_bottom = if spot == PillSpot::Corner { MARGIN + PILL_H + 16.0 } else { MARGIN };
     let panel_h = (ah - reserved_bottom - MARGIN).clamp(360.0, PANEL_MAX_H);
     let (pw, ph) = (PANEL_W + 2.0 * PAD, panel_h + 2.0 * PAD);
     fix_size(&panel, pw, ph);
@@ -283,18 +286,101 @@ fn place_windows(app: &AppHandle) {
     }
 }
 
-/// Aktif görev kartını yerleştirir. Görev çubuğu bu ekranın altındaysa kart
-/// çubuğun içinde, bildirim alanının hemen solunda durur; değilse (ya da
-/// Linux'ta) çalışma alanının sağ alt köşesinde. Görev çubuğundaysa true.
+/// Aktif görev kartının durduğu yer.
+#[derive(Clone, Copy, PartialEq)]
+enum PillSpot {
+    /// Görev çubuğunun içinde, bildirim alanının hemen solunda.
+    Taskbar,
+    /// Çalışma alanının sağ alt köşesinde.
+    Corner,
+    /// Kullanıcının sürükleyip bıraktığı yerde.
+    Free,
+}
+
+/// Elle taşınan kartın penceresi, gölge payıyla (mantıksal).
+const PILL_WIN: (f64, f64) = (PILL_W + 2.0 * PAD, PILL_H + 2.0 * PAD);
+
+/// Kart sürüklenirken saniyelik yerleştirme onu eski yerine çekmesin diye.
+static PILL_DRAGGING: AtomicBool = AtomicBool::new(false);
+
+/// Fiziksel noktayı içeren ekran.
+fn monitor_at(app: &AppHandle, x: f64, y: f64) -> Option<tauri::Monitor> {
+    app.available_monitors().ok()?.into_iter().find(|m| {
+        let (p, s) = (m.position(), m.size());
+        let (l, t) = (p.x as f64, p.y as f64);
+        x >= l && x < l + s.width as f64 && y >= t && y < t + s.height as f64
+    })
+}
+
+/// Elle taşınan kartın ortasını kart ekrandan taşmayacak şekilde sınırlar;
+/// sınırlanmış ortayı ve pencerenin sol üst köşesini döndürür (fiziksel).
+/// Görev çubuğunun üstü de serbest, kart oraya da bırakılabilir.
+fn free_pill_origin(monitor: &tauri::Monitor, cx: f64, cy: f64) -> (PillPos, PhysicalPosition<i32>) {
+    let sf = monitor.scale_factor();
+    let (p, s) = (monitor.position(), monitor.size());
+    let (l, t) = (p.x as f64, p.y as f64);
+    let (r, b) = (l + s.width as f64, t + s.height as f64);
+    let (hw, hh) = (PILL_W / 2.0 * sf, PILL_H / 2.0 * sf);
+    let cx = cx.clamp(l + hw, (r - hw).max(l + hw));
+    let cy = cy.clamp(t + hh, (b - hh).max(t + hh));
+    let (ww, wh) = PILL_WIN;
+    let origin = PhysicalPosition::new(
+        (cx - ww / 2.0 * sf).round() as i32,
+        (cy - wh / 2.0 * sf).round() as i32,
+    );
+    (PillPos { x: cx.round() as i32, y: cy.round() as i32 }, origin)
+}
+
+/// Aktif görev kartı sürüklenirken her imleç hareketinde çağrılır ve kartı
+/// imlece göre taşır. `grab_x`, `grab_y`: tutulan noktanın kartın ortasına
+/// uzaklığı (mantıksal). Bırakınca (`drop`) yeri kaydedilir.
+#[tauri::command]
+fn pill_drag(app: AppHandle, grab_x: f64, grab_y: f64, drop: bool) {
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|c| Some((c, monitor_at(&app, c.x, c.y).or_else(|| work_monitor(&app))?)));
+    if let (Some(w), Some((cursor, monitor))) = (app.get_webview_window("pill"), monitor) {
+        let sf = monitor.scale_factor();
+        // Görev çubuğundaki pencere daha dar ve çubuk yüksekliğinde; ilk
+        // harekette serbest kartın boyutuna geçer. Kart pencerenin ortasında
+        // durduğu için imlecin altında kalır.
+        if !PILL_DRAGGING.swap(true, Ordering::SeqCst) {
+            fix_size(&w, PILL_WIN.0, PILL_WIN.1);
+        }
+        let (pp, origin) = free_pill_origin(&monitor, cursor.x - grab_x * sf, cursor.y - grab_y * sf);
+        let _ = w.set_position(origin);
+        if drop {
+            mutate(&app, |s| s.pill = Some(pp));
+        }
+    }
+    if drop {
+        PILL_DRAGGING.store(false, Ordering::SeqCst);
+        place_windows(&app);
+    }
+}
+
+/// Aktif görev kartını yerleştirir. Elle taşındıysa ve o yer hâlâ bir
+/// ekranın içindeyse orada durur. Değilse görev çubuğu bu ekranın altındaysa
+/// çubuğun içinde, bildirim alanının hemen solunda; o da değilse (ya da
+/// Linux'ta) çalışma alanının sağ alt köşesinde.
 /// Yer değişmediyse pencereye dokunmaz, bu yüzden sık çağrılabilir.
-fn place_pill(app: &AppHandle, monitor: &tauri::Monitor) -> bool {
+fn place_pill(app: &AppHandle, monitor: &tauri::Monitor) -> PillSpot {
     static LAST: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
-    let Some(w) = app.get_webview_window("pill") else { return false };
+    let Some(w) = app.get_webview_window("pill") else { return PillSpot::Corner };
     let sf = monitor.scale_factor();
     let area = monitor.work_area();
     let (ax, ay) = (area.position.x, area.position.y);
     let (right, bottom) = (ax + area.size.width as i32, ay + area.size.height as i32);
     let (mx, mw) = (monitor.position().x, monitor.size().width as i32);
+
+    // Kaydedilen yerin ekranı çıkarıldıysa kart görev çubuğuna döner ama
+    // kayıt silinmez; ekran geri takılınca eski yerine gider.
+    let saved = app.state::<Store>().state.lock().unwrap().pill;
+    let free = saved.and_then(|p| {
+        let (x, y) = (p.x as f64, p.y as f64);
+        monitor_at(app, x, y).map(|m| free_pill_origin(&m, x, y).1)
+    });
 
     let bar = taskbar::find().filter(|b| {
         b.right - b.left > b.bottom - b.top // yatay
@@ -304,34 +390,43 @@ fn place_pill(app: &AppHandle, monitor: &tauri::Monitor) -> bool {
     });
 
     // Boyut mantıksal, konum fiziksel piksel.
-    let (x, y, ww, wh) = match bar {
-        Some(b) => {
+    let (spot, x, y, ww, wh) = match (free, bar) {
+        (Some(o), _) => (PillSpot::Free, o.x, o.y, PILL_WIN.0, PILL_WIN.1),
+        (None, Some(b)) => {
             let ww = PILL_W + 2.0 * TASKBAR_PAD;
             let wh = ((b.bottom - b.top) as f64 / sf).max(PILL_H);
             let x = b.tray_left as f64 - (TRAY_GAP + ww) * sf;
-            (x.round() as i32, b.top, ww, wh)
+            (PillSpot::Taskbar, x.round() as i32, b.top, ww, wh)
         }
-        None => {
-            let (ww, wh) = (PILL_W + 2.0 * PAD, PILL_H + 2.0 * PAD);
+        (None, None) => {
+            let (ww, wh) = PILL_WIN;
             let x = right as f64 - (ww + MARGIN - PAD) * sf;
             let y = bottom as f64 - (wh + MARGIN - PAD) * sf;
-            (x.round() as i32, y.round() as i32, ww, wh)
+            (PillSpot::Corner, x.round() as i32, y.round() as i32, ww, wh)
         }
     };
 
     let key = (x, y, ww.round() as i32, wh.round() as i32);
     let mut last = LAST.lock().unwrap();
-    if *last != Some(key) {
+    // Sürükleme pencereyi buradan habersiz taşıdığı için o sırada LAST
+    // sıfırlanır; bırakılınca kart yine kaydedilen yerine konur.
+    if PILL_DRAGGING.load(Ordering::SeqCst) {
+        *last = None;
+    } else if *last != Some(key) {
         fix_size(&w, ww, wh);
         let _ = w.set_position(PhysicalPosition::new(x, y));
         *last = Some(key);
     }
-    bar.is_some()
+    spot
 }
 
 /// Kartın yerini (görev çubuğu kayması, tepsiye simge eklenmesi) ve en üstte
-/// kalmasını korur.
+/// kalmasını korur. Görev çubuğuna tıklanınca çubuk kartın üstüne çıktığı
+/// için kart çubuğun üstündeyse yeniden öne alınır.
 fn keep_pill(app: &AppHandle) {
+    if PILL_DRAGGING.load(Ordering::SeqCst) {
+        return;
+    }
     let Some(w) = app.get_webview_window("pill") else { return };
     if !w.is_visible().unwrap_or(false) {
         return;
@@ -341,10 +436,22 @@ fn keep_pill(app: &AppHandle) {
         .ok()
         .flatten()
         .or_else(|| app.primary_monitor().ok().flatten());
-    if let Some(m) = monitor {
-        if place_pill(app, &m) {
-            taskbar::raise(&w);
-        }
+    let Some(m) = monitor else { return };
+    let on_bar = match place_pill(app, &m) {
+        PillSpot::Taskbar => true,
+        PillSpot::Corner => false,
+        PillSpot::Free => match (taskbar::find(), w.outer_position(), w.outer_size()) {
+            (Some(b), Ok(p), Ok(s)) => {
+                p.x < b.right
+                    && p.x + s.width as i32 > b.left
+                    && p.y < b.bottom
+                    && p.y + s.height as i32 > b.top
+            }
+            _ => false,
+        },
+    };
+    if on_bar {
+        taskbar::raise(&w);
     }
 }
 
@@ -359,10 +466,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         autostart_on,
         None::<&str>,
     )?;
+    let pill_reset = MenuItem::with_id(
+        app,
+        "pill_reset",
+        "Sayaç kartını görev çubuğuna geri al",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&toggle, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+        &[&toggle, &pill_reset, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
     )?;
     let autostart_item = autostart.clone();
 
@@ -374,6 +488,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "toggle" => {
                 let open = app.state::<Store>().state.lock().unwrap().panel_open;
                 set_panel_open(app, !open);
+            }
+            "pill_reset" => {
+                mutate(app, |s| s.pill = None);
+                place_windows(app);
             }
             "autostart" => {
                 let al = app.autolaunch();
@@ -478,7 +596,7 @@ pub fn run() {
             spawn_ticker(handle);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_state, act, tab_drag])
+        .invoke_handler(tauri::generate_handler![get_state, act, tab_drag, pill_drag])
         .run(tauri::generate_context!())
         .expect("Görevler başlatılamadı");
 }

@@ -90,6 +90,16 @@ pub struct AppState {
     /// Kenar kartının yeri; panel de bu kenardan açılır.
     #[serde(default)]
     pub tab: TabPos,
+    /// Aktif görev kartı elle taşındıysa kartın ortası (fiziksel piksel,
+    /// sanal masaüstü koordinatı). Yoksa kart görev çubuğunda durur.
+    #[serde(default)]
+    pub pill: Option<PillPos>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PillPos {
+    pub x: i32,
+    pub y: i32,
 }
 
 fn default_theme() -> String {
@@ -128,6 +138,7 @@ impl AppState {
             theme: default_theme(),
             panel_open: true,
             tab: TabPos::default(),
+            pill: None,
         }
     }
 
@@ -498,5 +509,19 @@ mod tests {
         assert!(json.contains(r#""tab":{"side":"left","y":0.2}"#));
         let back: AppState = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tab, s.tab);
+    }
+
+    #[test]
+    fn old_state_without_pill_keeps_it_on_taskbar_and_new_one_round_trips() {
+        // 0.3.0 ve öncesinin state.json'unda "pill" alanı yok.
+        let old = r#"{"version":1,"day":"2026-12-11","tasks":[],"panelOpen":false}"#;
+        let mut s: AppState = serde_json::from_str(old).unwrap();
+        assert_eq!(s.pill, None);
+
+        s.pill = Some(PillPos { x: -800, y: 300 });
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""pill":{"x":-800,"y":300}"#));
+        let back: AppState = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.pill, s.pill);
     }
 }

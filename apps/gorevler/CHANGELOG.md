@@ -1,5 +1,9 @@
 # Değişiklikler
 
+## 0.4.0 (11 Aralık 2026)
+
+- Aktif görev kartı da sürüklenebiliyor: ekranda istediğin yere (görev çubuğunun üstü dahil) taşınır, yeri hatırlanır. Tepsi menüsündeki "Sayaç kartını görev çubuğuna geri al" ile eski yerine döner.
+
 ## 0.3.0 (29 Kasım 2026)
 
 - Kenar kartı küçüldü ve sürüklenebiliyor: ekranın sağ ya da sol kenarında istediğin yüksekliğe taşınır, yeri hatırlanır. Panel de kartın olduğu kenardan açılır.
