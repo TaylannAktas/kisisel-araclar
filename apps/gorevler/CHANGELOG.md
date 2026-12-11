@@ -1,6 +1,6 @@
 # Değişiklikler
 
-## Yayınlanmadı
+## 0.5.0 (11 Aralık 2026)
 
 - Uzun görev başlıkları artık kesilmiyor, alt satıra geçip tamamı görünüyor.
 - Ses efektleri: fare görevlerin ve butonların üzerinden geçerken ASMR tapping gibi yumuşak, kısa bir "çıt" sesi çıkıyor. Tema butonunun yanındaki hoparlör butonuyla açılıp kapatılır, tercih hatırlanır.
